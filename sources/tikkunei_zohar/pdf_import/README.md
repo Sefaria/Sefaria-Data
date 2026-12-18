@@ -10,7 +10,7 @@ These scripts build the Hebrew (`Constantinople, 1740`) and English
 | `post_versions.py` | Merges volumes, fixes known endnote numbers, resolves diagrams to image URLs, runs checks, writes payloads and `report.txt`, and posts on request |
 | `compare_live.py` | Word-level comparison of an extraction against live Sefaria text (accuracy report) |
 
-The findings behind this (layout, accuracy, errors in the PDFs) are in the vols 2–3 audit page.
+The findings behind this (layout, accuracy, errors in the PDFs) are in `FINDINGS.md`.
 
 ## Setup
 

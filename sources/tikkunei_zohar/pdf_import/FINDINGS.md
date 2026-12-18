@@ -9,7 +9,9 @@
 
 Both are InDesign 21.4 exports dated 21 July 2026. The "draft" titles mean they may not be final.
 
-*Tools:* `tz_pdf_extract.py` (extractor + invariant checks) and `compare.py` (comparison against live Sefaria). Outputs are in `out/` (vol 2) and `out3/` (vol 3).
+*Tools:* `extract_pdf.py` (extractor + invariant checks), `compare_live.py` (comparison against live Sefaria) and `post_versions.py` (merge, checks, payloads, posting). See `README.md` for setup and commands. Extraction output goes to `work/vol2` and `work/vol3`, and payloads to `payloads/` (all git-ignored).
+
+*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,992 segments per language, 1,726 endnote placeholders. It has not been posted to a shared server yet.
 
 ## Bottom line
 
@@ -22,14 +24,14 @@ Vol 3 doesn't change the picture; it confirms it. The PDFs' text layers are clea
    - each volume leaves 19 page turns for a quick manual check.
 
    Volumes not yet on Sefaria have nothing to lean on.
-3. **A handful of diagrams are vector art, not images:** 10 spreads in vol 2 and 4 in vol 3. We can rasterise them from the PDF ourselves.
+3. **A handful of diagrams are vector art, not images:** 10 spreads in vol 2 and 4 in vol 3. The importer handles them: all 44 diagram images in vols 2–3 reuse live's existing image URLs (checked visually), so none need uploading. A volume with no live text would need new images rendered from the PDF.
 
 Everything else comes through: the text, the formatting, all four margin-gloss types, the Roman-numeral source notes, verse references, daf boundaries and he/en alignment.
 - Hebrew matches the live Constantinople text at **99.98% word level (vol 2) and 100% (vol 3)**.
 - Roman source notes pair **181 of 184 (vol 2) and 143 of 143 (vol 3)**.
 
 **New from vol 3:**
-- **Wrong endnote numbers on verse references.** Every endnote attached to a margin verse reference carries the wrong number: one in vol 2, two in vol 3. Each repeats an earlier number and leaves its own slot empty. That looks like hand-typed numbers that weren't updated.
+- **Wrong endnote numbers on verse references.** Every endnote attached to a margin verse reference carries the wrong number: one in vol 2, two in vol 3. Each repeats an earlier number and leaves its own slot empty. That looks like hand-typed numbers that weren't updated. `post_versions.py` corrects the three (`ENDNOTE_FIXES`: 34a 705→712, 49b 246→250, 50a 272→277), and stops if a new PDF moves them. The designer should still confirm.
 - **Inconsistent styling between volumes.** The designer styled the Roman-numeral markers differently in vol 3, so the extractor needed a small change. Each new volume should get the same validation run before we trust it.
 
 ## How the page is encoded
@@ -48,7 +50,7 @@ The encoding is the same in both volumes unless noted.
 | Verse references | Medium 10pt in the inner margin, on the line; sometimes carry an endnote | ✅ as `(Gen. 1:1)`, known to the line only |
 | Daf boundaries | "17a" in the outer margin (en) and "יז/א" (he), on the line where the daf starts, often mid-stanza | ✅ the stanza is split there; both pages are cross-checked |
 | Stanzas / `<br>` | 30pt gap between stanzas vs 15pt line pitch; English and Hebrew stanzas sit at the same heights | ✅ checked on every spread; one-sided gaps are repaired and reported |
-| Diagrams | vector paths | ⚠️ location known; needs rasterising |
+| Diagrams | vector paths | ✅ placeholder at the spot, rendered to PNG; reuses live's image URL when the count matches |
 
 ## Accuracy
 
@@ -83,7 +85,7 @@ Element counts against live:
 1. **Endnote texts: not present** in either volume. Numbering was renumbered since 2023: in vol 2, live #174 is PDF #177. So the 2023 notes files and the live "Endnotes" commentary don't line up with this text.
 2. **Stanza continuity at page breaks.** There are no paragraph markers in the PDF. With the live 2023 segments as a guide, 66 (vol 2) and 67 (vol 3) stanzas are merged across page turns. The 19 + 19 page turns where live and punctuation disagree are listed as `page_break_live_vs_punctuation` in each `issues.json`. Live isn't perfect ground truth, and new volumes have nothing to guide this.
 3. **Verse-ref position.** We know the line, not the word. The reference goes before the first italic run on that line.
-4. **Vector diagrams.**
+4. **Vector diagrams.** Handled by the importer (see above). If new images are ever needed, the rendered PNGs can include a neighbouring comma or marker, so trim them before uploading.
    - Vol 2: PDF pp. 54, 60, 130, 308, 326, 342, 348, 356, 372, 374.
    - Vol 3: PDF pp. 54, 164, 290, 334.
    - Live has 16 + 6 `<img>` tags for these.
@@ -127,20 +129,23 @@ So **all three endnotes attached to verse references carry a stale number.** Tho
 
 ## Mapping to the Sefaria data model
 
-- **Index:** `Tikkunei Zohar` (Talmud × Integer: Daf → Paragraph). Output is `out*/extracted.json` as `{lang: {daf: [segments]}}`, ready for `post_text`. The two volumes meet cleanly at 42a / 42b.
+- **Index:** `Tikkunei Zohar` (Talmud × Integer: Daf → Paragraph). Extraction output is `{lang: {daf: [segments]}}`; `post_versions.py` merges the volumes into `payloads/payload_en.json` and `payload_he.json`. The two volumes meet cleanly at 42a / 42b.
 - **Versions:** `Constantinople, 1740` (he) and `Tiqqunei ha-Zohar, trans. by David Solomon. Margalya Press; Melbourne, 2024` (en). Markup follows the live conventions, so the versions can be swapped in place.
 - **Endnotes:** numbering restarts per volume, both in the PDFs and on live. The Endnotes commentary needs per-volume addressing, or an offset, when re-posted from the new notes files.
-- **Mapping:** links and sheets on 17a–63a need segment re-mapping. `map.py` / `align.py` already do this for the Hebrew, which is nearly unchanged.
+- **Mapping:** links and sheets need re-mapping only on the 5 dapim where segmentation or Hebrew differs from live: 18b, 35a, 49b, 57a, 62b. `../map.py` / `../align.py` already do this for the Hebrew.
+- **Locks:** the versions are locked; posting needs a staff API key or unlocking first.
 
 ## Re-running
 
+See `README.md`. In short:
+
 ```
-python3 -I tz_pdf_extract.py "TZ Margalya Vol 2.pdf" out  live/live_17a_42a.json
-python3 -I tz_pdf_extract.py "TZ Margalya Vol 3.pdf" out3 live/live_42b_63b.json
-python3 -I compare.py out  live/live_17a_42a.json
-python3 -I compare.py out3 live/live_42b_63b.json
+.venv/bin/python -I extract_pdf.py "<vol PDF>" work/volN  <live json>
+.venv/bin/python -I post_versions.py --volume 2:work/vol2/extracted.json --volume 3:work/vol3/extracted.json \
+    --live <live json> --live <live json> --out payloads      # dry run: checks + payloads + report.txt
 ```
 
-- The third argument is optional; it uses the live segments to resolve page breaks.
+- The live-text argument is optional; it resolves page breaks.
 - The page range is found automatically: from p. 18 up to "About the Translator".
 - On Python 3.10, PyMuPDF's `get_texttrace()` over-decrements `None`'s refcount. The script pads it so the run doesn't crash.
+- Tables above were measured on the PDFs dated 21 July 2026 ("draft 24" / "draft 12"); re-run on any new draft.
