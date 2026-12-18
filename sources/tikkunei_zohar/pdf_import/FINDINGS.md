@@ -11,15 +11,15 @@ Both are InDesign 21.4 exports dated 21 July 2026. The "draft" titles mean they 
 
 *Tools:* `extract_pdf.py` (extractor + invariant checks), `compare_live.py` (comparison against live Sefaria) and `post_versions.py` (merge, checks, payloads, posting). See `README.md` for setup and commands. Extraction output goes to `work/vol2` and `work/vol3`, and payloads to `payloads/` (all git-ignored).
 
-*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,992 segments per language, 1,726 endnote placeholders. It has not been posted to a shared server yet.
+*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,992 segments per language, 1,726 endnote placeholders. On 20 Nov 2026 both versions were posted to the `tz` cauldron, replacing the 2023 versions there, and all 3,984 segments read back exactly as sent. Nothing has been posted to production.
 
 ## Bottom line
 
 Vol 3 doesn't change the picture; it confirms it. The PDFs' text layers are clean and well structured. We can rebuild the bilingual text, at Sefaria quality, for every page of the main text in both volumes. Three things are missing or need work:
 
-1. **The endnote texts are not in either PDF.** There are 1,027 endnote markers in vol 2 and 700 in vol 3, but no notes. Numbering restarts at 1 in each volume and has changed since 2023, so the old notes can't be reused. **This is the one thing we must get from them.**
+1. **The endnote texts are not in either PDF.** There are 1,026 endnote markers in vol 2 (numbered up to 1,027) and 700 in vol 3, but no notes. Numbering restarts at 1 in each volume and has changed since 2023, so the old notes can't be reused. **This is the one thing we must get from them.**
 2. **Paragraph continuity across page breaks is lost.** The PDF doesn't say whether a stanza continues onto the next page. For text already on Sefaria, the live 2023 segmentation recovers it:
-   - vol 2: 48 of 51 dapim match live's segment count exactly;
+   - vol 2: 50 of 51 dapim match live's segment count exactly;
    - vol 3: 40 of 42 dapim match;
    - each volume leaves 19 page turns for a quick manual check.
 
@@ -58,8 +58,8 @@ The encoding is the same in both volumes unless noted.
 |---|---|---|
 | Hebrew words identical to live | 22,964 / 22,969 (99.98%) | 19,688 / 19,688 (100%) |
 | En/he segment counts equal, per daf | 51 / 51 | 42 / 42 |
-| Segments (PDF vs live) | 1,107 vs 1,110 | 883 vs 883 |
-| Dapim with exactly live's segment count | 48 / 51 | 40 / 42 |
+| Segments (PDF vs live) | 1,109 vs 1,110 | 883 vs 883 |
+| Dapim with exactly live's segment count | 50 / 51 | 40 / 42 |
 | Roman source notes paired | 181 / 184 | 143 / 143 |
 | Verse references placed | all | all |
 | English words unchanged from live (editorial drift) | 96.7% | 97.5% |
@@ -134,6 +134,15 @@ So **all three endnotes attached to verse references carry a stale number.** Tho
 - **Endnotes:** numbering restarts per volume, both in the PDFs and on live. The Endnotes commentary needs per-volume addressing, or an offset, when re-posted from the new notes files.
 - **Mapping:** links and sheets need re-mapping only on the 5 dapim where segmentation or Hebrew differs from live: 18b, 35a, 49b, 57a, 62b. `../map.py` / `../align.py` already do this for the Hebrew.
 - **Locks:** the versions are locked; posting needs a staff API key or unlocking first.
+
+## Posting notes
+
+Learned posting to the `tz` cauldron:
+
+- **The `local_settings.py` API key can't write locked versions.** Its user isn't staff, and only staff may edit past a lock. Use a staff user's key, or remove the lock and set it back afterwards.
+- **Deleting a version needs a staff login, not an API key.** The texts API's DELETE checks for a logged-in staff session and ignores API keys. On `tz` the old versions were removed directly in the cauldron's own database, after backing them up.
+- **Deleting and re-posting drops version metadata.** A version created through the API carries only its title, language and source. Restore license, priority, purchase info, notes and lock from the backup afterwards.
+- **Small servers run out of memory under bulk posting.** The cauldron's 3 GiB web pod was OOM-killed mid-run. Posts that hit the restart page fail, and a few that looked successful came back empty. Use `--delay`, retry with `--dapim`, and always read the text back to verify.
 
 ## Re-running
 
