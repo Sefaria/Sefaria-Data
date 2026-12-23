@@ -59,6 +59,12 @@ ENDNOTE_FIXES = [
     (3, '49b', 246, 2, 250),  # on "Prov. 20:27", between 249 and 251
     (3, '50a', 272, 2, 277),  # on "Gen. 32:11", between 276 and 278
 ]
+# Stanza breaks the Hebrew page prints but Sefaria keeps inside one segment, because every version of the
+# book shares segment numbers. "Tikkunei Zohar - Vocalized" and the existing links use the undivided
+# numbering, so splitting here would shift them. daf: first segment of the pair to join.
+KEEP_JOINED = {'62b': 3}
+STANZA_JOIN = {'he': ' <br> <br>', 'en': ' <br>'}  # as the live text already has it
+
 # Numbers absent from the PDF itself (not an extraction gap).
 KNOWN_ENDNOTE_GAPS = {2: {175}}
 
@@ -129,6 +135,18 @@ def endnote_problems(vol, data):
     if order:
         problems.append(f'vol {vol}: endnotes out of order at {order[:5]}')
     return nums, problems
+
+
+def join_segments(merged, log):
+    for daf, n in KEEP_JOINED.items():
+        if daf not in merged['en']:
+            continue
+        if not (merged['he'][daf][n - 1].rstrip().endswith('בשכמל״ו.') and merged['he'][daf][n].startswith('בגין')):
+            raise SystemExit(f'{daf}:{n}-{n + 1} is not the expected stanza break; review KEEP_JOINED')
+        for lang in ('en', 'he'):
+            segs = merged[lang][daf]
+            segs[n - 1:n + 1] = [segs[n - 1].rstrip() + STANZA_JOIN[lang] + segs[n]]
+        log.append(f'{daf}: segments {n} and {n + 1} joined to keep the shared segment numbers')
 
 
 # ------------------------------------------------------------------ figures
@@ -407,6 +425,8 @@ def main():
                 raise SystemExit(f'vol {vol} repeats dapim already loaded: {sorted(overlap, key=daf_key)}')
             merged[lang].update(data[lang])
 
+    join_log = []
+    join_segments(merged, join_log)
     reused, new_figs = resolve_figures(vols, merged, args.live, args.out)
     errors, warnings = check(merged, vols)
     live_rows, extra_live = compare_live(merged, args.live) if args.live else ([], [])
@@ -430,6 +450,7 @@ def main():
         '',
         f'endnote fixes applied ({len(fix_log)}):' if fix_log else 'endnote fixes: none',
         *[f'  {l}' for l in fix_log],
+        *join_log,
         '',
         f'errors ({len(errors)}):' if errors else 'checks: all passed',
         *[f'  {e}' for e in errors[:200]],
