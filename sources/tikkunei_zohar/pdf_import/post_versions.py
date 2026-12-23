@@ -217,6 +217,24 @@ def sanitizer_changes(seg):
     return None if norm(cleaned) == norm(seg) else cleaned
 
 
+def structure_warnings(en):
+    """Notes and references that parse but look wrong; each needs a look at the PDF."""
+    out = []
+    for daf, segs in en.items():
+        for i, seg in enumerate(segs):
+            ref = f'{daf}:{i + 1} (en)'
+            for m in re.finditer(r'<sup class="footnote-marker">([^<]*)</sup><i class="footnote">\s*</i>', seg):
+                out.append(f'{ref}: empty {m.group(1)} note (no margin note in the PDF?)')
+            text = re.sub(r'<[^>]+>', '', seg)
+            for m in re.findall(r'\([^()]*\d+:\d+[^()]*\d+:\d+[^()]*\)', text):
+                out.append(f'{ref}: two references in one bracket {m}')
+            for m in re.findall(r'\([a-z]{1,5}\. \d+:\d+\)', text):
+                out.append(f'{ref}: reference missing its first letter {m}')
+            for m in re.findall(r'\w\((?:[1-3] )?[A-Z][a-zḥ]+\. \d', text):
+                out.append(f'{ref}: no space before reference {m}')
+    return out
+
+
 def check(merged, vols):
     errors, warnings = [], []
     for lang in ('en', 'he'):
@@ -235,6 +253,7 @@ def check(merged, vols):
                 bad = re.findall(r'<i data-commentator[^>]*>', seg)
                 if len(bad) != len(ENDNOTE_RE.findall(seg)):
                     errors.append(f'{ref}: malformed endnote placeholder')
+    warnings += structure_warnings(merged['en'])
     if set(merged['en']) != set(merged['he']):
         errors.append(f'dapim differ between languages: {sorted(set(merged["en"]) ^ set(merged["he"]))}')
     for daf in merged['en']:

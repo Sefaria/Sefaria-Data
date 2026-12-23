@@ -13,6 +13,7 @@ Layout model (every facing pair of pages, 18-397):
 
 Usage: python3 -I tz_pdf_extract.py "TZ Margalya Vol 2.pdf" out_dir
 """
+import bisect
 import io
 import json
 import os
@@ -29,6 +30,8 @@ _NONE_PAD = [None] * 50_000_000 if sys.version_info < (3, 12) else None  # None 
 from fontTools.cffLib import CFFFontSet
 
 FIRST_PAGE = 18  # 1-based; main text starts on an English (even) page; it ends before 'About the Translator'
+GLOSS_TOL = 8         # same, in the gloss margin: accents sit up to 6pt off their marker
+BIG_SIGN_TOL = 20     # an oversized accent can sit this far from the line it belongs to
 LINE_TOL = 5.5        # baselines closer than this are one line (line pitch is 15pt)
 PARA_GAP = 22         # baseline gap larger than this starts a new stanza (stanza gap is 30pt)
 HEADER_Y = 45
@@ -112,7 +115,7 @@ def spans_of(page):
 def style_of(span, lang):
     f = span['font']
     return {
-        'i': ('It' in f) and 'Capt' not in f or ('ItCapt' in f),
+        'i': 'It' in f,  # also PremierDotsCaption-It, which sets the ḥ of italic glosses
         'b': any(k in f for k in ('Smbd', 'Bold', 'Semib')),
         'grey': color_is_grey(span['color']),
         'he': lang == 'en' and any(k in f for k in ('Ruhl', 'Shlomo', 'Koren', 'AdobeHebrew', 'Cunin', 'RFFrank')),
@@ -141,13 +144,18 @@ def _baseline(l):
     return Counter(round(a.y, 1) for a in anchors if a.size == top).most_common(1)[0][0]
 
 
-def group_lines(glyphs, rtl=False, body=False):
+def _placed_by_x(g, rtl):
+    """Figures, and oversized accents on English pages, go by position, not stream order."""
+    return g.font == 'figure' or (not rtl and is_mark(g.ch) and g.size > 20)
+
+
+def group_lines(glyphs, rtl=False, body=False, tol=LINE_TOL):
     """Cluster glyphs into lines by baseline. In the body column, clusters with no ordinary
     text (raised ∞/△/❖ markers, roman footnote markers, accents) are folded into the nearest line."""
     glyphs = sorted(glyphs, key=lambda g: g.y)
     lines = []
     for g in glyphs:
-        if lines and abs(g.y - lines[-1]['y0']) < LINE_TOL:
+        if lines and abs(g.y - lines[-1]['y0']) < tol:
             lines[-1]['g'].append(g)
         else:
             lines.append({'y0': g.y, 'g': [g]})
@@ -161,15 +169,16 @@ def group_lines(glyphs, rtl=False, body=False):
     real = [l for l in lines if not only_marks(l)]
     orphans = [l for l in lines if only_marks(l)]
     for l in orphans:
-        cands = [r for r in real if abs(r['y'] - l['y']) < 2.5 * LINE_TOL]
         big = [g for g in l['g'] if g.size > 20]
+        reach = BIG_SIGN_TOL if big else 2.5 * LINE_TOL
+        cands = [r for r in real if abs(r['y'] - l['y']) < reach]
         if big and len(cands) > 1:
             # an oversized standalone sign (e.g. the yeraḥ ben yomo accent) sits in a word gap
             c = (big[0].x + big[0].x1) / 2
             free = [r for r in cands if not any(b.x <= c <= b.x1 for b in r['g'] if _is_anchor(b))]
             cands = free or cands
         near = min(cands, key=lambda r: abs(r['y'] - l['y'])) if cands else None
-        if near and abs(near['y'] - l['y']) < 2.5 * LINE_TOL:
+        if near:
             near['g'] += l['g']
         else:
             real.append(l)
@@ -178,8 +187,8 @@ def group_lines(glyphs, rtl=False, body=False):
         # The trace is in visual order. English: content-stream order is reading order.
         # Hebrew: rebuild logical order right-to-left from positions.
         l['g'].sort(key=lambda g: g.seq)
-        figs = [g for g in l['g'] if g.font == 'figure']
-        l['g'] = [g for g in l['g'] if g.font != 'figure']
+        figs = [g for g in l['g'] if _placed_by_x(g, rtl)]
+        l['g'] = [g for g in l['g'] if not _placed_by_x(g, rtl)]
         l['g'] = rtl_order(l['g']) if rtl else fix_embedded_rtl(l['g'])
         if figs:
             l['g'] = place_figures(l['g'] + figs, rtl)
@@ -257,6 +266,7 @@ def fix_embedded_rtl(glyphs):
 def page_glyphs(page, glyphs_db, lang):
     page_fonts = glyphs_db.names_for_page(page)
     regions = defaultdict(list)
+    seen, last_kept = set(), None
     seq = 0
     for s in spans_of(page):
         st = style_of(s, lang)
@@ -266,15 +276,24 @@ def page_glyphs(page, glyphs_db, lang):
             seq += 1
             if y < HEADER_Y:
                 continue
+            # some text is printed twice in the same spot; keep one copy. Letters of a ligature
+            # ('ff') also share a spot, but they are adjacent in the stream
+            spot = (ch, round(x), round(y))
+            if ch.strip() and spot in seen and spot != last_kept:
+                last_kept = None
+                continue
+            seen.add(spot)
+            last_kept = spot
             font, size = s['font'], s['size']
             if lang == 'en':
-                if size <= 9 and y > 650 and ch != '∞':  # page-foot source notes sit below the text frame
+                # page-foot source notes: 8pt. Glosses (9pt, symbols in Wingdings) can sit just as low.
+                if size <= 8.05 and y > 640 and ch != '∞' and 'Wingdings' not in font:
                     regions['foot'].append(Glyph(ch, x, y, 'text', st, size, font, seq, bbox[2]))
                     continue
                 if x < EN_BODY_X:
                     if 'Subh' in font and size >= 15:
                         region = 'daf'
-                    elif ('Med' in font and 9.5 <= size <= 10.5) or (ch.isdigit() and x > EN_GLOSS_X and glyphs_db.is_superior(page_fonts, font, gid)):
+                    elif (('Med' in font or 'Dots' in font) and 9.5 <= size <= 10.5) or (ch.isdigit() and x > EN_GLOSS_X and glyphs_db.is_superior(page_fonts, font, gid)):
                         region = 'ref'
                     else:  # glosses can spill right of EN_GLOSS_X when several share a line
                         region = 'gloss'
@@ -342,8 +361,8 @@ def page_figures(page, lang, pageno, issues, text_glyphs):
 
 def place_figures(glyphs, rtl):
     """Put figure pseudo-glyphs at their horizontal position in an already-ordered line."""
-    figs = [g for g in glyphs if g.font == 'figure']
-    rest = [g for g in glyphs if g.font != 'figure']
+    figs = [g for g in glyphs if _placed_by_x(g, rtl)]
+    rest = [g for g in glyphs if not _placed_by_x(g, rtl)]
     for f in figs:
         if rtl:  # logical order runs right to left: insert after everything to its right
             idx = max((i + 1 for i, g in enumerate(rest) if g.x >= f.x1 - 0.5), default=0)
@@ -392,7 +411,7 @@ def runs(glyphs, keys=('i', 'b', 'grey', 'he')):
 
 def parse_glosses(gloss_glyphs):
     """Margin glosses: marker glyph(s) followed by a word, possibly several per line."""
-    lines = group_lines(gloss_glyphs)
+    lines = group_lines(gloss_glyphs, tol=GLOSS_TOL)
     glosses = []
     for l in lines:
         cur = None
@@ -438,9 +457,38 @@ def parse_refs(ref_glyphs):
     for l in group_lines(ref_glyphs):
         # an endnote can hang off the verse reference itself (e.g. 'Ex. 20:21' + 705 on p. 264)
         note = ''.join(g.ch for g in l['g'] if g.role == 'endnote')
-        out.append({'y': l['y'], 'text': norm_text(''.join(g.ch for g in l['g'] if g.role == 'text')).strip(),
-                    'endnote': int(note) if note else None})
+        text = ''.join(g.ch for g in l['g'] if g.role == 'text')
+        # two references can share a line: 'Ex. 20:8   Deut. 5:12'
+        texts = [norm_text(t).strip() for t in re.split(r'(?<=\d)\s{2,}(?=[1-3A-ZḤ])', text.strip())]
+        out += [{'y': l['y'], 'text': t, 'endnote': None} for t in texts]
+        out[-1]['endnote'] = int(note) if note else None
     return out
+
+
+def ref_positions(gs, n):
+    """Where a line's n verse references go: before its first quotations. A quotation is an italic
+    run; runs are separated by roman words. A short italic term introducing a quotation after a
+    colon ('Zarqa is: The fairest of sites') is not itself the quotation."""
+    quotes, between, open_ = [], '', False
+    for i, g in enumerate(gs):
+        if g.role != 'text':
+            continue
+        if g.style.get('i'):
+            if not open_ and g.ch.strip() and g.ch not in ':;,':
+                quotes.append({'at': i, 'text': '', 'before': between})
+                open_, between = True, ''
+            if open_:
+                quotes[-1]['text'] += g.ch
+        else:
+            between += g.ch
+            if g.ch.isalpha() or g.ch == ':':
+                open_ = False
+    if not quotes:
+        return []
+    if n == 1:
+        lead = len(quotes) > 1 and len(quotes[0]['text'].split()) <= 3 and quotes[1]['before'].rstrip().endswith(':')
+        return [quotes[1 if lead else 0]['at']]
+    return [q['at'] for q in quotes[:n]] if len(quotes) >= n else [quotes[0]['at']] * n
 
 
 def ref_html(r):
@@ -459,17 +507,17 @@ def parse_foot(foot_glyphs):
     """'iii See Shemot Rabbah 33:3  iv See BT Ta'anit 5a' -> {'iii': html, 'iv': html}
     A note starts with a lower-case roman numeral (regular, not italic) at the start of the
     line or after whitespace, followed by whitespace."""
+    gs = []
+    for l in group_lines(foot_glyphs):  # a note can wrap onto the next line
+        if gs:
+            gs.append(Glyph(' ', 0, l['y'], 'text', {}, 8.0, '', 0))
+        gs += l['g']
+    text = ''.join(g.ch for g in gs)
+    starts = [m for m in re.finditer(r'(?<!\S)([ivxlcdm]+)\s', text)
+              if not any(gs[k].style.get('i') for k in range(m.start(1), m.end(1)))]
     notes = {}
-    for l in group_lines(foot_glyphs):
-        gs = l['g']
-        text = ''.join(g.ch for g in gs)
-        starts = []
-        for m in re.finditer(r'(?<!\S)([ivxlcdm]+)\s', text):
-            if not any(gs[k].style.get('i') for k in range(m.start(1), m.end(1))):
-                starts.append(m)
-        for m, nxt in zip(starts, starts[1:] + [None]):
-            b = nxt.start() if nxt else len(text)
-            notes[m.group(1)] = render_runs(gs[m.end():b]).strip()
+    for m, nxt in zip(starts, starts[1:] + [None]):
+        notes[m.group(1)] = render_runs(gs[m.end():nxt.start() if nxt else len(text)]).strip()
     return notes
 
 
@@ -487,7 +535,11 @@ def body_lines_to_html(lines, lang, glosses, refs, foot, issues, pageno):
             r['used'] = True
         html = ''
         pending = []  # text glyphs
-        ref_done = not line_refs
+        ref_at = defaultdict(list)
+        if lang == 'en':
+            for at, r in zip(ref_positions(l['g'], len(line_refs)), line_refs):
+                ref_at[at].append(r)
+        ref_done = not line_refs or bool(ref_at)
 
         def flush():
             nonlocal html, pending
@@ -500,11 +552,12 @@ def body_lines_to_html(lines, lang, glosses, refs, foot, issues, pageno):
         while i < len(gs):
             g = gs[i]
             if g.role == 'text':
-                if not ref_done and g.style.get('i') and g.ch.strip() and lang == 'en':
+                if i in ref_at:
                     flush()
-                    html += ''.join(ref_html(r) for r in line_refs)
-                    endnotes += [r['endnote'] for r in line_refs if r.get('endnote')]
-                    ref_done = True
+                    if html and not html.endswith((' ', '“', '‘', '[', '(')):
+                        html += ' '
+                    html += ''.join(ref_html(r) for r in ref_at[i])
+                    endnotes += [r['endnote'] for r in ref_at[i] if r.get('endnote')]
                 pending.append(g)
                 i += 1
                 continue
@@ -740,7 +793,7 @@ def assemble(pairs, issues):
         breaks = {**he_b, **en_b}
         sig = page_break_signal(pairs[pi - 1]) if pi > 0 else 'new'
         if pi > 0 and LIVE_STARTS is not None:
-            lv = live_says(pair)
+            lv = live_says(pairs[pi - 1], pair)
             if lv is not None:
                 if sig != 'ambiguous' and (sig == 'continue') != lv:
                     issues.append({'page': pair['en_page'], 'type': 'page_break_live_vs_punctuation',
@@ -817,14 +870,24 @@ def load_live(path):
     LIVE_STARTS = (' '.join(words), offs, starts)
 
 
-def live_says(pair):
-    import bisect
+def live_says(prev_pair, pair):
+    """Does the live text run on across this page break? The words either side of the break are
+    looked up together: an opening phrase alone can match an earlier passage that repeats it."""
     text, offs, starts = LIVE_STARTS
-    first = _he_norm(' '.join(l['html'] for l in pair['he'][0]))[:6] if pair['he'] else []
-    k = text.find(' '.join(first)) if first else -1
-    if k < 0:
+    if not prev_pair['he'] or not pair['he']:
         return None
-    return bisect.bisect_left(offs, k) not in starts
+    before = _he_norm(' '.join(l['html'] for st in prev_pair['he'][-2:] for l in st))
+    after = _he_norm(' '.join(l['html'] for st in pair['he'][:2] for l in st))
+    for n_before, n_after in ((6, 6), (4, 4), (3, 3), (2, 5), (5, 2)):
+        b, a = before[-n_before:], after[:n_after]
+        phrase = f" {' '.join(b + a)} "
+        hay = f' {text} '
+        k = hay.find(phrase)
+        if k >= 0 and hay.find(phrase, k + 1) < 0:
+            word = bisect.bisect_left(offs, k + len(' '.join(b)) + (1 if b else 0))
+            # live's Hebrew break can fall a word or two off the page turn (35a)
+            return not any(w in starts for w in range(word - 2, word + 3))
+    return None
 
 
 def continues(prev_pair, pair):
