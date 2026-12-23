@@ -8,6 +8,7 @@ These scripts build the Hebrew (`Constantinople, 1740`) and English
 |---|---|
 | `extract_pdf.py` | Reads one volume PDF. Writes `extracted.json` (`{lang: {daf: [segment html]}}`), `issues.json` and `figures/*.png` + `figures.json` |
 | `post_versions.py` | Merges volumes, fixes known endnote numbers, resolves diagrams to image URLs, runs checks, writes payloads and `report.txt`, and posts on request |
+| `db_replace.py` | Swaps the text of both versions directly in Mongo, relinks the changed segments, checks the result, and can roll back. **Use this for shared servers** |
 | `check_coverage.py` | Lists any text printed on a PDF page that didn't reach the extraction. Run it on every new PDF |
 | `compare_live.py` | Word-level comparison of an extraction against live Sefaria text (accuracy report) |
 
@@ -81,15 +82,43 @@ These stop `--post` unless you pass `--force`:
 - English and Hebrew segment counts differing in any daf;
 - endnote repeats, gaps or ordering, beyond the known gap above.
 
-`report.txt` also lists the dapim whose segmentation or Hebrew differs from live. Links and sheets on those segments may need re-mapping (`../map.py`, `../align.py`). For vols 2–3 only 62b's segment numbers move; 18b, 35a and 57a have small Hebrew differences.
+`report.txt` also lists the dapim whose segmentation or Hebrew differs from live. Links and sheets on those segments may need re-mapping (`../map.py`, `../align.py`). For vols 2–3 no segment numbers move; 18b, 35a and 57a have small Hebrew differences.
+
+Segment numbers are shared by every version of the book, so a new stanza division can't go in for these two versions alone. `KEEP_JOINED` in `post_versions.py` lists the one place (62b:3) where the PDF divides a segment that Sefaria keeps whole.
 
 It also warns, without blocking, about empty notes and malformed verse references.
 
-## Before posting to a shared server
+## Replacing the text on a shared server
 
-- **The versions are locked.** Sefaria only lets staff accounts write past a lock (`sefaria/tracker.py`), so post with a staff user's API key, or unlock the versions first.
-- **Scope.** Posting replaces whole dapim (17a–63a); dapim outside the imported range are not touched.
-- **Endnotes are placeholders.** Readers see no endnote markers until the Endnotes commentary is posted.
+`db_replace.py` runs on your machine and sends short scripts to a pod over `kubectl exec`. It needs exec access to the pod, not an API key, and never loads the Sefaria library in the web pod. Without `--apply` nothing is written.
+
+```bash
+X="--context <kube context> --pod <web pod> --expect-db <database name>"
+python3 db_replace.py $X backup  --dir work/<server>_<date>            # versions, links, citation markup
+python3 db_replace.py $X replace --dir work/<server>_<date>            # dry run
+python3 db_replace.py $X replace --dir work/<server>_<date> --apply    # swap both versions
+python3 db_replace.py $X relink  --dir work/<server>_<date> --dapim 18b --apply   # one daf first
+python3 db_replace.py $X check   --dir work/<server>_<date> --dapim 18b
+python3 db_replace.py $X relink  --dir work/<server>_<date> --apply    # the rest; safe to interrupt and re-run
+python3 db_replace.py $X tidy    --dir work/<server>_<date> --apply    # known linker mistakes
+python3 db_replace.py $X check   --dir work/<server>_<date>
+python3 db_replace.py $X rollback --dir work/<server>_<date> --links --apply      # if needed
+```
+
+(In zsh write `${=X}`.)
+
+- **The swap is all or nothing.** Each version's text is replaced in one update that applies only if the stored text still equals the backup. Dapim outside the import, the lock and the other version fields are untouched.
+- **Segment counts can't change.** The script refuses, because links and other versions share the numbering. Equal counts also mean VersionState and the table of contents need no refresh.
+- **Between `replace` and `relink`** citations in changed segments are plain text: Sefaria skips markup that no longer matches. Links in the side panel keep working.
+- **Relinking** goes through the server's Celery workers, a few jobs at a time (`--window`), because production's workers also serve the public linker. A worker that dies drops its jobs without an error, so the script watches each job's result and resends lost ones.
+- **Review the links the relink adds and removes** (`check` writes them to `link_changes.json`). `KEEP_LINKS` and `FALSE_CITATIONS` in the script hold the corrections found for vols 2–3; `tidy` applies them.
+- **Rollback** with `--links` puts back links and markup exactly as they were in the backup, so run it soon after: later changes to this book's links would be undone too.
+- **Not done:** edit-history records. The API writes these; a direct swap doesn't.
+- **Search** entries are queued for the changed segments; the server's scheduled job picks them up.
+
+`post_versions.py --post` still works for a local server. It goes through the API, so it needs a staff user's key while the versions are locked.
+
+**Endnotes are placeholders.** Readers see no endnote markers until the Endnotes commentary is posted.
 
 ## Volumes with no live text
 

@@ -11,7 +11,7 @@ Both are InDesign 21.4 exports dated 21 July 2026. The "draft" titles mean they 
 
 *Tools:* `extract_pdf.py` (extractor + invariant checks), `compare_live.py` (comparison against live Sefaria) and `post_versions.py` (merge, checks, payloads, posting). See `README.md` for setup and commands. Extraction output goes to `work/vol2` and `work/vol3`, and payloads to `payloads/` (all git-ignored).
 
-*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,994 segments per language, 1,726 endnote placeholders. On 20 Nov 2026 both versions were posted to the `tz` cauldron, replacing the 2023 versions there, and read back exactly as sent. A structural comparison with production on 23 Dec 2026 then turned up about 25 extraction errors (see *Structural comparison* below); these are fixed in the scripts. Nothing has been posted to production.
+*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,993 segments per language, divided exactly as on production, 1,726 endnote placeholders. On 20 Nov 2026 both versions were posted to the `tz` cauldron, replacing the 2023 versions there, and read back exactly as sent. A structural comparison with production on 23 Dec 2026 then turned up about 25 extraction errors (see *Structural comparison* below); these are fixed in the scripts. Nothing has been posted to production.
 
 ## Bottom line
 
@@ -20,7 +20,7 @@ Vol 3 doesn't change the picture; it confirms it. The PDFs' text layers are clea
 1. **The endnote texts are not in either PDF.** There are 1,026 endnote markers in vol 2 (numbered up to 1,027) and 700 in vol 3, but no notes. Numbering restarts at 1 in each volume and has changed since 2023, so the old notes can't be reused. **This is the one thing we must get from them.**
 2. **Paragraph continuity across page breaks is lost.** The PDF doesn't say whether a stanza continues onto the next page. For text already on Sefaria, the live 2023 segmentation recovers it:
    - vol 2: all 51 dapim match live's segment count;
-   - vol 3: 41 of 42 match (62b has one more, following a stanza break in the Hebrew);
+   - vol 3: 41 of 42 match. 62b has one more, following a stanza break in the Hebrew; the importer joins it back (`KEEP_JOINED`);
    - in each volume, punctuation disagrees with live at 18 page turns.
 
    Volumes not yet on Sefaria have nothing to lean on.
@@ -146,8 +146,8 @@ Comparing `tz` with production segment by segment, and every PDF page with the e
 - **Index:** `Tikkunei Zohar` (Talmud × Integer: Daf → Paragraph). Extraction output is `{lang: {daf: [segments]}}`; `post_versions.py` merges the volumes into `payloads/payload_en.json` and `payload_he.json`. The two volumes meet cleanly at 42a / 42b.
 - **Versions:** `Constantinople, 1740` (he) and `Tiqqunei ha-Zohar, trans. by David Solomon. Margalya Press; Melbourne, 2024` (en). Markup follows the live conventions, so the versions can be swapped in place.
 - **Endnotes:** numbering restarts per volume, both in the PDFs and on live. The Endnotes commentary needs per-volume addressing, or an offset, when re-posted from the new notes files.
-- **Mapping:** segment numbers move only in 62b, from segment 4 on; links and sheets there need re-mapping. In 35a one Hebrew word moves between segments 13 and 14, and 18b and 57a each have a small Hebrew text change. `../map.py` / `../align.py` already do this for the Hebrew.
-- **Locks:** the versions are locked; posting needs a staff API key or unlocking first.
+- **Mapping:** no segment numbers move. The Hebrew page has a stanza break inside 62b:3, but `Tikkunei Zohar - Vocalized` and all links use the undivided numbering, and segment numbers are shared by every version of a book. So `post_versions.py` keeps 62b at 22 segments with the break inside segment 3, as live has it. In 35a one Hebrew word moves between segments 13 and 14, and 18b and 57a each have a small Hebrew text change. `../map.py` / `../align.py` already do this for the Hebrew.
+- **Locks:** the versions are locked; posting through the API needs a staff key or unlocking first. `db_replace.py` writes to Mongo directly and leaves the lock as it is.
 
 ## Posting notes
 
