@@ -41,7 +41,7 @@ VERSIONS = {
     'he': {'versionTitle': 'Constantinople, 1740',
            'versionSource': 'https://margalya.com/pages/tz'},
     'en': {'versionTitle': 'Tiqqunei ha-Zohar, trans. by David Solomon. Margalya Press; Melbourne, 2024',
-           'versionSource': 'https://margalya.com/pages/tz'},
+           'versionSource': 'https://margalya.com/products/tz'},
 }
 
 IMAGE_BASE = 'https://textimages.sefaria.org/Tikkunei_Zohar'
