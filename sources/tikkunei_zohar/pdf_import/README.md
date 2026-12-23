@@ -8,6 +8,7 @@ These scripts build the Hebrew (`Constantinople, 1740`) and English
 |---|---|
 | `extract_pdf.py` | Reads one volume PDF. Writes `extracted.json` (`{lang: {daf: [segment html]}}`), `issues.json` and `figures/*.png` + `figures.json` |
 | `post_versions.py` | Merges volumes, fixes known endnote numbers, resolves diagrams to image URLs, runs checks, writes payloads and `report.txt`, and posts on request |
+| `check_coverage.py` | Lists any text printed on a PDF page that didn't reach the extraction. Run it on every new PDF |
 | `compare_live.py` | Word-level comparison of an extraction against live Sefaria text (accuracy report) |
 
 The findings behind this (layout, accuracy, errors in the PDFs) are in `FINDINGS.md`.
@@ -80,7 +81,9 @@ These stop `--post` unless you pass `--force`:
 - English and Hebrew segment counts differing in any daf;
 - endnote repeats, gaps or ordering, beyond the known gap above.
 
-`report.txt` also lists the dapim whose segmentation or Hebrew differs from live. Links and sheets on those segments may need re-mapping (`../map.py`, `../align.py`). For vols 2–3 that's 5 dapim: 18b, 35a, 49b, 57a, 62b.
+`report.txt` also lists the dapim whose segmentation or Hebrew differs from live. Links and sheets on those segments may need re-mapping (`../map.py`, `../align.py`). For vols 2–3 only 62b's segment numbers move; 18b, 35a and 57a have small Hebrew differences.
+
+It also warns, without blocking, about empty notes and malformed verse references.
 
 ## Before posting to a shared server
 

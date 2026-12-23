@@ -11,7 +11,7 @@ Both are InDesign 21.4 exports dated 21 July 2026. The "draft" titles mean they 
 
 *Tools:* `extract_pdf.py` (extractor + invariant checks), `compare_live.py` (comparison against live Sefaria) and `post_versions.py` (merge, checks, payloads, posting). See `README.md` for setup and commands. Extraction output goes to `work/vol2` and `work/vol3`, and payloads to `payloads/` (all git-ignored).
 
-*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,992 segments per language, 1,726 endnote placeholders. On 20 Nov 2026 both versions were posted to the `tz` cauldron, replacing the 2023 versions there, and all 3,984 segments read back exactly as sent. Nothing has been posted to production.
+*Status (updated Dec 2026):* the importer is built and a dry run over both volumes passes all its checks: 93 dapim (17a–63a), 1,994 segments per language, 1,726 endnote placeholders. On 20 Nov 2026 both versions were posted to the `tz` cauldron, replacing the 2023 versions there, and read back exactly as sent. A structural comparison with production on 23 Dec 2026 then turned up about 25 extraction errors (see *Structural comparison* below); these are fixed in the scripts. Nothing has been posted to production.
 
 ## Bottom line
 
@@ -19,9 +19,9 @@ Vol 3 doesn't change the picture; it confirms it. The PDFs' text layers are clea
 
 1. **The endnote texts are not in either PDF.** There are 1,026 endnote markers in vol 2 (numbered up to 1,027) and 700 in vol 3, but no notes. Numbering restarts at 1 in each volume and has changed since 2023, so the old notes can't be reused. **This is the one thing we must get from them.**
 2. **Paragraph continuity across page breaks is lost.** The PDF doesn't say whether a stanza continues onto the next page. For text already on Sefaria, the live 2023 segmentation recovers it:
-   - vol 2: 50 of 51 dapim match live's segment count exactly;
-   - vol 3: 40 of 42 dapim match;
-   - each volume leaves 19 page turns for a quick manual check.
+   - vol 2: all 51 dapim match live's segment count;
+   - vol 3: 41 of 42 match (62b has one more, following a stanza break in the Hebrew);
+   - in each volume, punctuation disagrees with live at 18 page turns.
 
    Volumes not yet on Sefaria have nothing to lean on.
 3. **A handful of diagrams are vector art, not images:** 10 spreads in vol 2 and 4 in vol 3. The importer handles them: all 44 diagram images in vols 2–3 reuse live's existing image URLs (checked visually), so none need uploading. A volume with no live text would need new images rendered from the PDF.
@@ -58,8 +58,8 @@ The encoding is the same in both volumes unless noted.
 |---|---|---|
 | Hebrew words identical to live | 22,964 / 22,969 (99.98%) | 19,688 / 19,688 (100%) |
 | En/he segment counts equal, per daf | 51 / 51 | 42 / 42 |
-| Segments (PDF vs live) | 1,109 vs 1,110 | 883 vs 883 |
-| Dapim with exactly live's segment count | 50 / 51 | 40 / 42 |
+| Segments (PDF vs live) | 1,110 vs 1,110 | 884 vs 883 |
+| Dapim with exactly live's segment count | 51 / 51 | 41 / 42 |
 | Roman source notes paired | 181 / 184 | 143 / 143 |
 | Verse references placed | all | all |
 | English words unchanged from live (editorial drift) | 96.7% | 97.5% |
@@ -83,7 +83,7 @@ Element counts against live:
 ## What is lost or approximate
 
 1. **Endnote texts: not present** in either volume. Numbering was renumbered since 2023: in vol 2, live #174 is PDF #177. So the 2023 notes files and the live "Endnotes" commentary don't line up with this text.
-2. **Stanza continuity at page breaks.** There are no paragraph markers in the PDF. With the live 2023 segments as a guide, 66 (vol 2) and 67 (vol 3) stanzas are merged across page turns. The 19 + 19 page turns where live and punctuation disagree are listed as `page_break_live_vs_punctuation` in each `issues.json`. Live isn't perfect ground truth, and new volumes have nothing to guide this.
+2. **Stanza continuity at page breaks.** There are no paragraph markers in the PDF. With the live 2023 segments as a guide, 65 (vol 2) and 66 (vol 3) stanzas are merged across page turns. The 18 + 18 page turns where live and punctuation disagree are listed as `page_break_live_vs_punctuation` in each `issues.json`. Live isn't perfect ground truth, and new volumes have nothing to guide this.
 3. **Verse-ref position.** We know the line, not the word. The reference goes before the first italic run on that line.
 4. **Vector diagrams.** Handled by the importer (see above). If new images are ever needed, the rendered PNGs can include a neighbouring comma or marker, so trim them before uploading.
    - Vol 2: PDF pp. 54, 60, 130, 308, 326, 342, 348, 356, 372, 374.
@@ -105,7 +105,7 @@ So **all three endnotes attached to verse references carry a stale number.** Tho
 
 **Missing or misplaced markers.**
 - Vol 2:
-  - p. 368: source notes clxxxii–clxxxiv have no markers in the text.
+  - p. 368: source notes clxxxii–clxxxiv have no markers in the text, so they are not in the extraction (clxxxiv runs off the page).
   - p. 276: the gloss "∞bezeq" has no ∞ in the text.
   - p. 342: "the 28" lost its △ (the margin has ∞Ko-aḥ, ∞power, △28).
   - p. 108: the English page has no 24b daf label (recovered from the Hebrew).
@@ -121,6 +121,20 @@ So **all three endnotes attached to verse references carry a stale number.** Tho
 
 **Layout slips.** Vol 3 p. 318: the English has no stanza break before "Because She wanted to be:", but the Hebrew does. The extractor splits it to match and reports it.
 
+## Structural comparison with production
+
+Comparing `tz` with production segment by segment, and every PDF page with the extraction, found errors the earlier checks had missed. All are fixed:
+
+- 35a and 49b: two segments merged, because the page-break lookup matched an earlier passage with the same words.
+- 37a, 57b: source notes cut off where they wrap to a second footer line.
+- 34a: a gloss on the last line of the page treated as a footer note.
+- 61a: accent signs in the margin attached to the wrong markers. 29b: oversized accents on the wrong line or word.
+- 21a, 39b, 49b, 52a: the ḥ of "Naḥ." and "Ḥab." put in a gloss instead of the reference.
+- Verse references doubled where the PDF prints them twice, fused where two share a line, or placed before the wrong phrase.
+- Italics broken around ḥ.
+
+`check_coverage.py` now lists any printed text that doesn't reach the extraction, and `post_versions.py` warns about empty notes and malformed references. What is left comes from the PDFs: the markers and notes listed above, and references printed twice.
+
 ## What to ask the designer for
 
 1. **The endnotes for these exact revisions** (vols 2 and 3), numbered to match, as InDesign-exported HTML, RTF or Word. This is essential. Ask them to fix the hand-numbered endnotes on verse references while they're at it.
@@ -132,7 +146,7 @@ So **all three endnotes attached to verse references carry a stale number.** Tho
 - **Index:** `Tikkunei Zohar` (Talmud × Integer: Daf → Paragraph). Extraction output is `{lang: {daf: [segments]}}`; `post_versions.py` merges the volumes into `payloads/payload_en.json` and `payload_he.json`. The two volumes meet cleanly at 42a / 42b.
 - **Versions:** `Constantinople, 1740` (he) and `Tiqqunei ha-Zohar, trans. by David Solomon. Margalya Press; Melbourne, 2024` (en). Markup follows the live conventions, so the versions can be swapped in place.
 - **Endnotes:** numbering restarts per volume, both in the PDFs and on live. The Endnotes commentary needs per-volume addressing, or an offset, when re-posted from the new notes files.
-- **Mapping:** links and sheets need re-mapping only on the 5 dapim where segmentation or Hebrew differs from live: 18b, 35a, 49b, 57a, 62b. `../map.py` / `../align.py` already do this for the Hebrew.
+- **Mapping:** segment numbers move only in 62b, from segment 4 on; links and sheets there need re-mapping. In 35a one Hebrew word moves between segments 13 and 14, and 18b and 57a each have a small Hebrew text change. `../map.py` / `../align.py` already do this for the Hebrew.
 - **Locks:** the versions are locked; posting needs a staff API key or unlocking first.
 
 ## Posting notes
